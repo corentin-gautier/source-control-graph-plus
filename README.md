@@ -81,6 +81,8 @@ On any commit of the graph:
 
   When a branch points at the commit, that branch is merged, so the merge message names it. If the merge stops on conflicts, resolve them in Source Control, or click **Abort Merge** to go back.
 - **Rebase Current Branch on This Commit...**, then confirm. The commits of your branch are replayed on top of it; the confirmation says how many, and warns when some are already pushed (you will need to force push). It refuses with uncommitted changes. If the rebase stops on conflicts, resolve them and continue it from Source Control, or click **Abort Rebase**.
+
+  On an older commit of your branch, the rebase is interactive: git's list of the commits after it opens in an editor (GitLens's, if installed). Reorder the lines, or change `pick` to `reword`, `edit`, `squash`, `fixup` or `drop`, save, then close the tab to start. **Cancel** in the notification, or an empty list, leaves the branch as it was. Messages to reword or squash open the same way.
 - **Reset Current Branch to This Commit...**, then choose the mode:
   - **Soft**: the branch moves, the changes of the commits left out stay staged.
   - **Mixed** (selected by default): same, but unstaged.

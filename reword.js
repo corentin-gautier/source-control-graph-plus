@@ -1,5 +1,6 @@
 const { execFile } = require('child_process');
 const fs = require('fs');
+const net = require('net');
 const path = require('path');
 
 // Runs git in the repository and resolves with its trimmed stdout.
@@ -202,6 +203,67 @@ async function rebase(cwd, commit) {
 	await runRebase(cwd, [await resolveCommit(cwd, commit)]);
 }
 
+// Rebases HEAD interactively on `commit`, an ancestor of HEAD, like `git rebase -i <commit>`. Git's todo list,
+// then any message it asks for (reword, squash), goes to `edit(file)`, which resolves with true once the file is
+// edited and saved, false to cancel. Resolves with 'done', 'cancelled' (nothing changed) or 'stopped' (an edit or
+// break command, or a cancelled message, left the rebase in progress); throws a RewordError 'conflicts' when it stopped on conflicts.
+async function interactiveRebase(cwd, commit, edit) {
+	if (await operationInProgress(cwd)) {
+		throw new RewordError('operationInProgress');
+	}
+	if (await hasLocalChanges(cwd)) {
+		throw new RewordError('dirty');
+	}
+	const sha = await resolveCommit(cwd, commit);
+	const socketPath = process.platform === 'win32'
+		? `\\\\.\\pipe\\scgp-${process.pid}-${Date.now()}`
+		: path.join(require('os').tmpdir(), `scgp-${process.pid}-${Date.now()}.sock`);
+	let cancelled = false;
+	let messageCancelled = false;
+	const server = net.createServer({ allowHalfOpen: true }, socket => {
+		let file = '';
+		socket.on('data', data => file += data);
+		socket.on('end', async () => {
+			let ok = await Promise.resolve(edit(file)).catch(() => false);
+			// An empty todo list means nothing to do: the rebase is cancelled rather than failing.
+			if (ok && path.basename(file) === 'git-rebase-todo'
+				&& !fs.readFileSync(file, 'utf8').split('\n').some(line => line.trim() && !line.trim().startsWith('#'))) {
+				ok = false;
+			}
+			if (!ok) {
+				if (path.basename(file) === 'git-rebase-todo') {
+					cancelled = true;
+				} else {
+					messageCancelled = true;
+				}
+			}
+			socket.end(ok ? 'ok' : 'cancel');
+		});
+	});
+	await new Promise((resolve, reject) => server.once('error', reject).listen(socketPath, resolve));
+	const editor = `ELECTRON_RUN_AS_NODE=1 "${process.execPath}" "${path.join(__dirname, 'editor.js')}"`;
+	try {
+		await git(cwd, ['rebase', '-i', sha], {
+			env: { GIT_SEQUENCE_EDITOR: editor, GIT_EDITOR: editor, SCGP_EDITOR_SOCKET: socketPath },
+		});
+	} catch (error) {
+		if (cancelled) {
+			return 'cancelled';
+		}
+		if ((await gitDirHas(cwd, ['rebase-merge', 'rebase-apply'])).length > 0) {
+			// A message left unedited stops the rebase like an edit command, not on conflicts.
+			if (messageCancelled) {
+				return 'stopped';
+			}
+			throw new RewordError('conflicts');
+		}
+		throw error;
+	} finally {
+		server.close();
+	}
+	return (await gitDirHas(cwd, ['rebase-merge'])).length > 0 ? 'stopped' : 'done';
+}
+
 async function hasStagedChanges(cwd) {
 	return !await succeeds(cwd, ['diff', '--cached', '--quiet']);
 }
@@ -401,4 +463,4 @@ async function listCommits(cwd, limit = 200) {
 	return commits;
 }
 
-module.exports = { commitSubject, fixup, drop, squashInfo, squash, commitParents, revert, remotes, splitRemoteRef, branchUpstream, pushBranch, pushTag, fetchInto, inspect, reword, forcePush, resetTo, checkBranchName, renameBranch, mergeInfo, merge, rebaseInfo, rebase, abort, hasLocalChanges, resolveCommit, currentBranch, identity, repositoryRoot, listCommits, RewordError };
+module.exports = { commitSubject, fixup, drop, squashInfo, squash, commitParents, revert, remotes, splitRemoteRef, branchUpstream, pushBranch, pushTag, fetchInto, inspect, reword, forcePush, resetTo, checkBranchName, renameBranch, mergeInfo, merge, rebaseInfo, rebase, interactiveRebase, abort, hasLocalChanges, resolveCommit, currentBranch, identity, repositoryRoot, listCommits, RewordError };

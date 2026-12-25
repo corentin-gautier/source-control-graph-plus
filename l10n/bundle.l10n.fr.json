@@ -112,5 +112,10 @@
 	"There are no staged changes. Stage what you want to add first.": "Il n'y a aucune modification indexée. Indexez d'abord ce que vous voulez ajouter.",
 	"This is the current branch: pull instead.": "C'est la branche courante : faites plutôt un pull.",
 	"This is the last commit: there is nothing to squash it with.": "C'est le dernier commit : il n'y a rien avec quoi le squasher.",
-	"This repository has no remote.": "Ce dépôt n'a aucun remote."
+	"This repository has no remote.": "Ce dépôt n'a aucun remote.",
+	"Some of the commits are already pushed: you will need to force push (git push --force-with-lease).": "Certains commits sont déjà poussés : il faudra forcer le push (git push --force-with-lease).",
+	"$(check) Rebase done": "$(check) Rebase terminé",
+	"Close the list to start the rebase.": "Fermez la liste pour lancer le rebase.",
+	"Close the message to continue the rebase.": "Fermez le message pour poursuivre le rebase.",
+	"The rebase stopped. Continue it from Source Control.": "Le rebase s'est arrêté. Poursuivez-le depuis Source Control."
 }

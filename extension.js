@@ -1,6 +1,6 @@
 const vscode = require('vscode');
 const path = require('path');
-const { commitSubject, fixup, drop, squashInfo, squash, commitParents, revert, remotes, splitRemoteRef, branchUpstream, pushBranch, pushTag, fetchInto, inspect, reword, forcePush, resetTo, checkBranchName, renameBranch, mergeInfo, merge, rebaseInfo, rebase, abort, hasLocalChanges, resolveCommit, currentBranch, identity, repositoryRoot, listCommits, RewordError } = require('./reword');
+const { commitSubject, fixup, drop, squashInfo, squash, commitParents, revert, remotes, splitRemoteRef, branchUpstream, pushBranch, pushTag, fetchInto, inspect, reword, forcePush, resetTo, checkBranchName, renameBranch, mergeInfo, merge, rebaseInfo, rebase, interactiveRebase, abort, hasLocalChanges, resolveCommit, currentBranch, identity, repositoryRoot, listCommits, RewordError } = require('./reword');
 
 const FORCE_PUSH_KEY = 'forcePush';
 
@@ -482,12 +482,13 @@ async function reportConflicts(cwd, operation, restore) {
 		rebase: [vscode.l10n.t('Abort Rebase'), vscode.l10n.t('The rebase stopped on conflicts. Resolve them in Source Control, then continue the rebase.')],
 		merge: [vscode.l10n.t('Abort Merge'), vscode.l10n.t('The merge stopped on conflicts. Resolve them in Source Control, then commit.')],
 		revert: [vscode.l10n.t('Abort Revert'), vscode.l10n.t('The revert stopped on conflicts. Resolve them in Source Control, then commit.')],
+		stoppedRebase: [vscode.l10n.t('Abort Rebase'), vscode.l10n.t('The rebase stopped. Continue it from Source Control.')],
 	};
 	const [abortLabel, message] = texts[operation];
 	const choice = await vscode.window.showWarningMessage(message, abortLabel);
 	if (choice === abortLabel) {
 		try {
-			await abort(cwd, operation, restore);
+			await abort(cwd, operation === 'stoppedRebase' ? 'rebase' : operation, restore);
 		} catch (error) {
 			vscode.window.showErrorMessage(errorText(error));
 		}
@@ -558,7 +559,11 @@ async function rebaseOnCommit(cwd, commit) {
 	}
 	const short = info.sha.slice(0, 7);
 	if (info.upToDate) {
-		vscode.window.showInformationMessage(vscode.l10n.t('{0} is already based on {1}.', branch, short));
+		if (info.count === 0) {
+			vscode.window.showInformationMessage(vscode.l10n.t('{0} is already based on {1}.', branch, short));
+		} else {
+			await rebaseInteractively(cwd, info, branch, fail);
+		}
 		return;
 	}
 	const proceed = vscode.l10n.t('Rebase');
@@ -579,6 +584,78 @@ async function rebaseOnCommit(cwd, commit) {
 		return;
 	}
 	await runRewrite(cwd, () => rebase(cwd, info.sha), fail);
+}
+
+// Rebases on an older commit of the current branch: git's todo list opens in an editor, to reorder, edit,
+// squash or drop the commits after it.
+async function rebaseInteractively(cwd, info, branch, fail) {
+	const short = info.sha.slice(0, 7);
+	if (info.pushed) {
+		const proceed = vscode.l10n.t('Rebase');
+		const answer = await vscode.window.showWarningMessage(
+			vscode.l10n.t('Rebase {0} on {1}?', branch, short),
+			{ modal: true, detail: vscode.l10n.t('Some of the commits are already pushed: you will need to force push (git push --force-with-lease).') },
+			proceed,
+		);
+		if (answer !== proceed) {
+			return;
+		}
+	}
+	let result;
+	try {
+		result = await interactiveRebase(cwd, info.sha, editForGit);
+	} catch (error) {
+		if (error instanceof RewordError && error.code === 'conflicts') {
+			await reportConflicts(cwd, 'rebase');
+		} else {
+			fail(error);
+		}
+		return;
+	}
+	if (result === 'stopped') {
+		await reportConflicts(cwd, 'stoppedRebase');
+	} else if (result === 'done') {
+		vscode.window.setStatusBarMessage(vscode.l10n.t('$(check) Rebase done'), 4000);
+	}
+}
+
+// Opens a file git asks to edit (the todo list, a commit message) and resolves with true once its tab is
+// closed, or false when the notification is cancelled, the tab then closed without saving.
+function editForGit(file) {
+	const uri = vscode.Uri.file(file);
+	const tabs = () => vscode.window.tabGroups.all.flatMap(group => group.tabs).filter(tab => tab.input?.uri?.fsPath === uri.fsPath);
+	const title = path.basename(file) === 'git-rebase-todo'
+		? vscode.l10n.t('Close the list to start the rebase.')
+		: vscode.l10n.t('Close the message to continue the rebase.');
+	return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: true }, (progress, token) =>
+		new Promise(resolve => {
+			let seen = false;
+			const watch = vscode.window.tabGroups.onDidChangeTabs(() => {
+				if (tabs().length > 0) {
+					seen = true;
+				} else if (seen) {
+					finish(true);
+				}
+			});
+			const cancel = token.onCancellationRequested(async () => {
+				watch.dispose();
+				const document = vscode.workspace.textDocuments.find(document => document.uri.fsPath === uri.fsPath);
+				if (document?.isDirty) {
+					await vscode.window.showTextDocument(document);
+					await vscode.commands.executeCommand('workbench.action.files.revert');
+				}
+				await vscode.window.tabGroups.close(tabs()).catch(() => {});
+				finish(false);
+			});
+			function finish(ok) {
+				watch.dispose();
+				cancel.dispose();
+				resolve(ok);
+			}
+			vscode.commands.executeCommand('vscode.open', uri, { preview: false }).then(() => {
+				seen = seen || tabs().length > 0;
+			}, () => finish(false));
+		}));
 }
 
 // Renames a local branch, from its label in the Source Control Graph.

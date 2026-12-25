@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Rebase Current Branch on This Commit...** on an older commit of the current branch: an interactive rebase. Git's todo list opens in an editor to reorder, reword, edit, squash or drop the commits; closing the tab starts it, **Cancel** leaves the branch as it was ([#2](https://github.com/corentin-gautier/source-control-graph-plus/issues/2)).
+
 ## 0.8.2
 
 - Short description: mentions amending any commit, the word people search for.

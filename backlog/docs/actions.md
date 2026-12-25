@@ -16,7 +16,7 @@ User-facing wording: the README.
 | Drop Commit... | Removes it after confirmation; not the root commit |
 | Revert Commit... | New commit undoing it; for a merge, choose the parent |
 | Merge into Current Branch... | Merge commit (`--no-ff`, default), fast-forward (only when possible), squash (staged, not committed); merges the branch pointing at it when there is one |
-| Rebase Current Branch on This Commit... | Confirmation with the count of replayed commits, warns when pushed ones are rewritten |
+| Rebase Current Branch on This Commit... | Confirmation with the count of replayed commits, warns when pushed ones are rewritten; on an older commit of the current branch, interactive: the todo list (and reword/squash messages) opens in an editor, closing the tab goes on, Cancel or an empty list aborts |
 | Reset Current Branch to This Commit... | Soft, mixed (default) or hard; hard asks first when there are uncommitted changes |
 
 - Merge, rebase and squash are hidden on the current commit.

@@ -4,7 +4,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
-const { fixup, drop, squashInfo, squash, commitParents, revert, splitRemoteRef, branchUpstream, pushBranch, pushTag, fetchInto, inspect, reword, forcePush, resetTo, checkBranchName, renameBranch, mergeInfo, merge, rebaseInfo, rebase, abort, hasLocalChanges, currentBranch, identity, repositoryRoot, listCommits } = require('../reword.js');
+const { fixup, drop, squashInfo, squash, commitParents, revert, splitRemoteRef, branchUpstream, pushBranch, pushTag, fetchInto, inspect, reword, forcePush, resetTo, checkBranchName, renameBranch, mergeInfo, merge, rebaseInfo, rebase, interactiveRebase, abort, hasLocalChanges, currentBranch, identity, repositoryRoot, listCommits } = require('../reword.js');
 
 const base = fs.mkdtempSync(path.join(require('os').tmpdir(), 'source-control-graph-plus-'));
 const sh = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -309,6 +309,37 @@ const subjects = dir => sh(dir, 'log', '--format=%s').split('\n');
 	await abort(dir, 'revert');
 	assert.strictEqual(sh(dir, 'rev-parse', 'HEAD'), head);
 	assert.strictEqual(status(dir), '');
+
+	// Interactive rebase on an ancestor: reorder and reword, cancel, empty list, a stop on `edit`
+	dir = repo('interactive');
+	let opened = [];
+	const lines = file => fs.readFileSync(file, 'utf8').split('\n').filter(line => line && !line.startsWith('#'));
+	assert.strictEqual(await interactiveRebase(dir, 'HEAD~2', file => {
+		opened.push(path.basename(file));
+		if (path.basename(file) === 'git-rebase-todo') {
+			const [two, three] = lines(file);
+			fs.writeFileSync(file, `${three}\n${two.replace(/^pick/, 'reword')}\n`);
+		} else {
+			fs.writeFileSync(file, 'two, reworded\n');
+		}
+		return true;
+	}), 'done');
+	assert.deepStrictEqual(opened, ['git-rebase-todo', 'COMMIT_EDITMSG']);
+	assert.deepStrictEqual(subjects(dir), ['two, reworded', 'commit 3', 'commit 1']);
+	head = sh(dir, 'rev-parse', 'HEAD');
+	assert.strictEqual(await interactiveRebase(dir, 'HEAD~2', () => false), 'cancelled');
+	assert.strictEqual(await interactiveRebase(dir, 'HEAD~2', file => (fs.writeFileSync(file, '# nothing\n'), true)), 'cancelled');
+	assert.strictEqual(sh(dir, 'rev-parse', 'HEAD'), head);
+	assert.strictEqual(await interactiveRebase(dir, 'HEAD~1', file => (fs.writeFileSync(file, lines(file)[0].replace(/^pick/, 'edit') + '\n'), true)), 'stopped');
+	await assert.rejects(interactiveRebase(dir, 'HEAD~1', () => true), { code: 'operationInProgress' });
+	await abort(dir, 'rebase');
+	assert.strictEqual(await interactiveRebase(dir, 'HEAD~1', file => path.basename(file) === 'git-rebase-todo'
+		&& (fs.writeFileSync(file, lines(file)[0].replace(/^pick/, 'reword') + '\n'), true)), 'stopped');
+	await abort(dir, 'rebase');
+	assert.strictEqual(sh(dir, 'rev-parse', 'HEAD'), head);
+	assert.strictEqual(status(dir), '');
+	fs.writeFileSync(path.join(dir, 'f1'), 'dirty\n');
+	await assert.rejects(interactiveRebase(dir, 'HEAD~1', () => true), { code: 'dirty' });
 
 	// Push a new branch (sets the upstream), then force push it; push a tag; fetch into a local branch
 	const remote3 = path.join(base, 'remote3.git');
