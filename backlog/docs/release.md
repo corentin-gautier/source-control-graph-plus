@@ -14,7 +14,7 @@ Commands: the root README, Development section.
 
 ## Package
 
-- `npx @vscode/vsce package` builds the `.vsix`; `.vscodeignore` leaves out `.github/`, `test/`, `tools/`, `images/`.
+- `npx @vscode/vsce package` builds the `.vsix`; `.vscodeignore` leaves out `.github/`, `test/`, `tools/`, `images/`, `backlog/`.
 - Icon: `tools/draw-icon.py` (Pillow, VS Code's codicon font) draws `icon.png`.
 
 ## CI and release
